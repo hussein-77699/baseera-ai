@@ -1,0 +1,54 @@
+name: baseera_ai
+description: "بصيرة AI | BASEERA AI — مساعد بصري ذكي يعمل على الجهاز دون إنترنت: التعرف على الأشياء، قراءة النصوص، وقراءة الباركود باستخدام ML Kit."
+publish_to: 'none'
+
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.12.0
+  flutter: ">=3.44.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+  material_ui: ^1.1.0
+
+  # نماذج ML Kit المضمّنة داخل APK (تعمل دون إنترنت من أول تشغيل)
+  google_mlkit_image_labeling: ^1.0.3
+  google_mlkit_text_recognition: ^1.0.3
+  google_mlkit_barcode_scanning: ^1.0.3
+
+  # النطق الصوتي واختيار الصور من الكاميرا/المعرض
+  flutter_tts: ^4.2.5
+  image_picker: ^1.2.4
+
+  # إدارة الحالة والتخزين المحلي
+  flutter_riverpod: ^3.5.0
+  shared_preferences: ^2.5.6
+  path_provider: ^2.1.7
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+
+  assets:
+    - assets/icon/app_icon.png
+
+  fonts:
+    - family: Tajawal
+      fonts:
+        - asset: assets/fonts/Tajawal-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/Tajawal-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Tajawal-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/Tajawal-ExtraBold.ttf
+          weight: 800
