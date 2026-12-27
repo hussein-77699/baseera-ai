@@ -2,7 +2,12 @@ import 'package:baseera_ai/core/l10n/strings.dart';
 import 'package:baseera_ai/core/utils/format.dart';
 import 'package:baseera_ai/data/models/analysis_record.dart';
 import 'package:baseera_ai/data/models/label_translation.dart';
+import 'dart:typed_data';
+
 import 'package:baseera_ai/data/models/stats.dart';
+import 'package:baseera_ai/data/services/image_preprocessor.dart';
+import 'package:baseera_ai/data/services/ml_service.dart';
+import 'package:image/image.dart' as img;
 import 'package:flutter_test/flutter_test.dart';
 
 AnalysisRecord record({
@@ -39,10 +44,7 @@ void main() {
     });
 
     test('تعيد الاسم الإنجليزي كما هو عند غياب الترجمة', () {
-      expect(
-        translateLabelToArabic('SomeUnknownLabel'),
-        'SomeUnknownLabel',
-      );
+      expect(translateLabelToArabic('SomeUnknownLabel'), 'SomeUnknownLabel');
       expect(hasArabicTranslation('SomeUnknownLabel'), isFalse);
       expect(hasArabicTranslation('Cat'), isTrue);
     });
@@ -61,10 +63,7 @@ void main() {
     });
 
     test('تنسيق التاريخ ثابت ومقروء', () {
-      expect(
-        formatDateTime(DateTime(2026, 12, 24, 20, 5)),
-        '2026-12-24 20:05',
-      );
+      expect(formatDateTime(DateTime(2026, 12, 24, 20, 5)), '2026-12-24 20:05');
     });
   });
 
@@ -93,8 +92,7 @@ void main() {
     ];
 
     test('التصفية حسب النوع', () {
-      final result =
-          filterRecords(records, typeFilter: AnalysisType.text);
+      final result = filterRecords(records, typeFilter: AnalysisType.text);
       expect(result.map((r) => r.id), ['2']);
     });
 
@@ -153,10 +151,7 @@ void main() {
       expect(stats.last7Days.length, 7);
       expect(stats.last7Days.last.count, 2);
       expect(stats.last7Days[5].count, 1);
-      expect(
-        stats.last7Days.fold<int>(0, (sum, d) => sum + d.count),
-        3,
-      );
+      expect(stats.last7Days.fold<int>(0, (sum, d) => sum + d.count), 3);
     });
 
     test('سجل فارغ يعطي أصفارًا ومتوسطًا فارغًا', () {
@@ -190,6 +185,60 @@ void main() {
     test('العربية افتراضية والإنجليزية متاحة', () {
       expect(const AppStrings('ar').t('home'), 'الرئيسية');
       expect(const AppStrings('en').t('home'), 'Home');
+    });
+  });
+
+  group('تجهيز الصورة قبل ML Kit (إصلاح 1.0.1)', () {
+    test('targetSize يصغّر الضلع الأطول مع الحفاظ على النسبة', () {
+      expect(targetSize(4000, 3000), (1600, 1200));
+      expect(targetSize(3000, 4000), (1200, 1600));
+      expect(targetSize(1024, 768), isNull);
+      expect(targetSize(1600, 900), isNull);
+    });
+
+    test('processImageBytes يعيد ترميز صورة صالحة JPEG', () {
+      final source = img.Image(width: 64, height: 48);
+      img.fill(source, color: img.ColorRgb8(200, 40, 40));
+      final png = img.encodePng(source);
+      final out = processImageBytes(Uint8List.fromList(png));
+      expect(out, isNotNull);
+      // توقيع JPEG يبدأ بـ FF D8
+      expect(out![0], 0xFF);
+      expect(out[1], 0xD8);
+      final decoded = img.decodeImage(out);
+      expect(decoded!.width, 64);
+      expect(decoded.height, 48);
+    });
+
+    test('processImageBytes يصغّر الصور الضخمة إلى الحد الأقصى', () {
+      final source = img.Image(width: 2400, height: 1200);
+      img.fill(source, color: img.ColorRgb8(30, 120, 200));
+      final out = processImageBytes(Uint8List.fromList(img.encodePng(source)));
+      final decoded = img.decodeImage(out!);
+      expect(decoded!.width, 1600);
+      expect(decoded.height, 800);
+    });
+
+    test('processImageBytes يعيد null لبيانات ليست صورة', () {
+      expect(processImageBytes(Uint8List.fromList([1, 2, 3, 4])), isNull);
+    });
+
+    test('حد الثقة الاحتياطي أدنى من الافتراضي الجديد', () {
+      expect(MlService.fallbackThreshold, lessThan(0.3));
+      expect(MlService.fallbackThreshold, greaterThan(0));
+    });
+
+    test('نصوص الصور الجاهزة والخطأ موجودة بالعربية والإنجليزية', () {
+      for (final key in [
+        'trySample',
+        'trySampleDesc',
+        'errorDetails',
+        'copyError',
+        'lowConfidenceNote',
+      ]) {
+        expect(const AppStrings('ar').t(key), isNot(key));
+        expect(const AppStrings('en').t(key), isNot(key));
+      }
     });
   });
 }

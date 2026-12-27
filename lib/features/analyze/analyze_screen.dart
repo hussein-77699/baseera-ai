@@ -1,11 +1,14 @@
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../../core/utils/format.dart';
 import '../../data/models/analysis_record.dart';
+import '../../data/services/image_preprocessor.dart';
 import '../../data/services/ml_service.dart';
 import '../../providers/history_provider.dart';
 import '../../providers/settings_provider.dart';
@@ -35,11 +38,17 @@ class _AnalyzeScreenState extends ConsumerState<AnalyzeScreen> {
   MlResult? _result;
   bool _busy = false;
   String? _message; // رسالة خطأ أو نتيجة فارغة
+  String? _errorDetail; // نص الاستثناء الحقيقي عند الفشل، قابل للنسخ
+
+  /// الصورة التجريبية المدمجة المناسبة لنوع التحليل الحالي.
+  String get _sampleAsset => switch (widget.type) {
+    AnalysisType.labels => 'assets/samples/sample_objects.png',
+    AnalysisType.text => 'assets/samples/sample_text.png',
+    AnalysisType.barcode => 'assets/samples/sample_qr.png',
+  };
 
   Future<void> _pickAndAnalyze(ImageSource source) async {
-    final settings = ref.read(settingsProvider);
-    final s = settings.strings;
-
+    final s = ref.read(settingsProvider).strings;
     XFile? picked;
     try {
       picked = await _picker.pickImage(
@@ -47,29 +56,81 @@ class _AnalyzeScreenState extends ConsumerState<AnalyzeScreen> {
         maxWidth: 1920,
         imageQuality: 92,
       );
-    } catch (_) {
-      // رفض إذن أو عدم توفر كاميرا: رسالة مفهومة بدل انهيار التطبيق.
-      if (mounted) setState(() => _message = s.t('pickerError'));
+    } catch (e) {
+      // رفض إذن أو عدم توفر كاميرا: رسالة مفهومة + الخطأ الحقيقي.
+      if (mounted) {
+        setState(() {
+          _message = s.t('pickerError');
+          _errorDetail = _shortError(e);
+        });
+      }
       return;
     }
     if (picked == null) return; // المستخدم ألغى الاختيار
+    await _analyzePath(picked.path);
+  }
+
+  /// تجربة فورية بصورة مدمجة في التطبيق: تثبت أن النموذج يعمل دون
+  /// إنترنت ودون كاميرا، وتعزل عطل الكاميرا عن عطل النموذج.
+  Future<void> _trySample() async {
+    final s = ref.read(settingsProvider).strings;
+    try {
+      final data = await rootBundle.load(_sampleAsset);
+      final dir = await getTemporaryDirectory();
+      final file = File('${dir.path}/baseera_sample_${widget.type.name}.png');
+      await file.writeAsBytes(data.buffer.asUint8List(), flush: true);
+      await _analyzePath(file.path);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _message = s.t('analysisError');
+          _errorDetail = _shortError(e);
+        });
+      }
+    }
+  }
+
+  /// نص خطأ مختصر قابل للنسخ والإرسال بدل إخفائه.
+  String _shortError(Object e) {
+    final text = e.toString().trim();
+    return text.length > 500 ? '${text.substring(0, 500)}…' : text;
+  }
+
+  Future<void> _analyzePath(String imagePath) async {
+    final settings = ref.read(settingsProvider);
+    final s = settings.strings;
 
     setState(() {
       _busy = true;
-      _imagePath = picked!.path;
+      _imagePath = imagePath;
       _result = null;
       _message = null;
+      _errorDetail = null;
     });
 
+    // نسمّي كل مرحلة حتى يظهر في نص الخطأ أين حدث الفشل بالضبط
+    // (تجهيز الصورة / ML Kit / الحفظ) بدل رسالة عامة لا تُشخَّص.
+    var stage = 'prepare-image';
     try {
+      // تجهيز الصورة أولًا: تصحيح اتجاه EXIF وتصغير وإعادة ترميز
+      // JPEG، حتى تتعامل نماذج ML Kit مع صور الكاميرا والمعرض
+      // بثبات. إن فشل التجهيز نستخدم الأصل ويظهر خطأ ML Kit نفسه.
+      var mlPath = imagePath;
+      try {
+        mlPath = await ImagePreprocessor.prepareForMlKit(imagePath);
+      } catch (_) {
+        mlPath = imagePath;
+      }
+
+      stage = 'mlkit-${widget.type.name}';
       final ml = ref.read(mlServiceProvider);
       final result = switch (widget.type) {
         AnalysisType.labels => await ml.labelImage(
-            picked.path,
-            confidenceThreshold: settings.confidenceThreshold,
-          ),
-        AnalysisType.text => await ml.recognizeText(picked.path),
-        AnalysisType.barcode => await ml.scanBarcode(picked.path),
+          mlPath,
+          confidenceThreshold: settings.confidenceThreshold,
+        ),
+        AnalysisType.text => await ml.recognizeText(mlPath),
+        AnalysisType.barcode => await ml.scanBarcode(mlPath),
       };
 
       if (!mounted) return;
@@ -87,32 +148,50 @@ class _AnalyzeScreenState extends ConsumerState<AnalyzeScreen> {
         return;
       }
 
-      // حفظ النتيجة الحقيقية في السجل مع نسخة من الصورة.
-      await ref.read(historyProvider.notifier).addResult(
-            result: result,
-            sourceImagePath: picked.path,
-          );
-
-      if (!mounted) return;
+      // نعرض النتيجة أولًا: فشل الحفظ أو النطق لاحقًا يجب ألا يحجب
+      // نتيجة تحليل ناجحة ولا يحوّلها إلى رسالة خطأ عامة.
       setState(() {
         _busy = false;
         _result = result;
       });
 
-      if (settings.autoSpeak) {
-        final summary =
-            settings.languageCode == 'ar' ? result.summaryAr : result.summaryEn;
-        await ref.read(ttsServiceProvider).speak(
-              summary,
-              languageCode: settings.languageCode,
-              rate: settings.speechRate,
-            );
+      try {
+        await ref
+            .read(historyProvider.notifier)
+            .addResult(result: result, sourceImagePath: imagePath);
+      } catch (e) {
+        if (mounted) {
+          setState(() {
+            _message = s.t('saveFailedNote');
+            _errorDetail = '[save-history] ${_shortError(e)}';
+          });
+        }
       }
-    } catch (_) {
+
+      if (settings.autoSpeak) {
+        try {
+          final summary = settings.languageCode == 'ar'
+              ? result.summaryAr
+              : result.summaryEn;
+          await ref
+              .read(ttsServiceProvider)
+              .speak(
+                summary,
+                languageCode: settings.languageCode,
+                rate: settings.speechRate,
+              );
+        } catch (_) {
+          // فشل النطق لا يلغي النتيجة المعروضة.
+        }
+      }
+    } catch (e) {
+      // لا نبتلع الخطأ: رسالة عربية مفهومة + نص الاستثناء الحقيقي
+      // قابلًا للنسخ حتى يستطيع المستخدم إرساله للتشخيص.
       if (mounted) {
         setState(() {
           _busy = false;
           _message = s.t('analysisError');
+          _errorDetail = '[$stage] ${_shortError(e)}';
         });
       }
     }
@@ -187,8 +266,9 @@ class _AnalyzeScreenState extends ConsumerState<AnalyzeScreen> {
             children: [
               Expanded(
                 child: FilledButton.icon(
-                  onPressed:
-                      _busy ? null : () => _pickAndAnalyze(ImageSource.camera),
+                  onPressed: _busy
+                      ? null
+                      : () => _pickAndAnalyze(ImageSource.camera),
                   icon: const Icon(Icons.photo_camera_rounded),
                   label: Text(s.t('camera')),
                 ),
@@ -196,13 +276,29 @@ class _AnalyzeScreenState extends ConsumerState<AnalyzeScreen> {
               const SizedBox(width: 12),
               Expanded(
                 child: FilledButton.tonalIcon(
-                  onPressed:
-                      _busy ? null : () => _pickAndAnalyze(ImageSource.gallery),
+                  onPressed: _busy
+                      ? null
+                      : () => _pickAndAnalyze(ImageSource.gallery),
                   icon: const Icon(Icons.photo_library_rounded),
                   label: Text(s.t('gallery')),
                 ),
               ),
             ],
+          ),
+
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: _busy ? null : _trySample,
+            icon: const Icon(Icons.science_rounded),
+            label: Text(s.t('trySample')),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            s.t('trySampleDesc'),
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+              fontSize: 13,
+            ),
           ),
 
           if (_busy) ...[
@@ -222,7 +318,36 @@ class _AnalyzeScreenState extends ConsumerState<AnalyzeScreen> {
                   children: [
                     const Icon(Icons.search_off_rounded),
                     const SizedBox(width: 10),
-                    Expanded(child: Text(_message!)),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(_message!),
+                          if (_errorDetail != null) ...[
+                            const SizedBox(height: 10),
+                            Text(
+                              s.t('errorDetails'),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            SelectableText(
+                              _errorDetail!,
+                              style: const TextStyle(fontSize: 13),
+                            ),
+                            const SizedBox(height: 6),
+                            TextButton.icon(
+                              onPressed: () => Clipboard.setData(
+                                ClipboardData(text: _errorDetail!),
+                              ),
+                              icon: const Icon(Icons.copy_rounded, size: 18),
+                              label: Text(s.t('copyError')),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -249,11 +374,27 @@ class _AnalyzeScreenState extends ConsumerState<AnalyzeScreen> {
               ],
             ),
             const SizedBox(height: 10),
+            if (_result!.usedFallbackThreshold) ...[
+              Card(
+                color: Theme.of(context).colorScheme.tertiaryContainer,
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(Icons.info_outline_rounded, size: 20),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text(s.t('lowConfidenceNote'))),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+            ],
             _ResultBody(result: _result!, arabic: arabic),
             const SizedBox(height: 16),
             ResultActions(
-              textToSpeak:
-                  arabic ? _result!.summaryAr : _result!.summaryEn,
+              textToSpeak: arabic ? _result!.summaryAr : _result!.summaryEn,
             ),
           ],
         ],
@@ -276,68 +417,67 @@ class _ResultBody extends StatelessWidget {
         padding: const EdgeInsets.all(16),
         child: switch (result.type) {
           AnalysisType.labels => Column(
-              children: [
-                for (final label in result.labels)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 7),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                arabic
-                                    ? '${label.labelAr} (${label.labelEn})'
-                                    : label.labelEn,
-                                style: const TextStyle(
-                                  fontSize: 16.5,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
-                            Text(
-                              formatConfidencePercent(label.confidence),
+            children: [
+              for (final label in result.labels)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 7),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              arabic
+                                  ? '${label.labelAr} (${label.labelEn})'
+                                  : label.labelEn,
                               style: const TextStyle(
-                                fontWeight: FontWeight.w800,
+                                fontSize: 16.5,
+                                fontWeight: FontWeight.w700,
                               ),
                             ),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(999),
-                          child: LinearProgressIndicator(
-                            value: label.confidence.clamp(0.0, 1.0),
-                            minHeight: 9,
-                            backgroundColor:
-                                Theme.of(context).colorScheme.surfaceContainerHighest,
                           ),
+                          Text(
+                            formatConfidencePercent(label.confidence),
+                            style: const TextStyle(fontWeight: FontWeight.w800),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(999),
+                        child: LinearProgressIndicator(
+                          value: label.confidence.clamp(0.0, 1.0),
+                          minHeight: 9,
+                          backgroundColor: Theme.of(
+                            context,
+                          ).colorScheme.surfaceContainerHighest,
                         ),
-                      ],
-                    ),
-                  ),
-              ],
-            ),
-          AnalysisType.text => SelectableText(
-              result.recognizedText ?? '',
-              style: const TextStyle(fontSize: 17, height: 1.5),
-            ),
-          AnalysisType.barcode => Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Chip(label: Text(result.barcodeFormat ?? '')),
-                const SizedBox(height: 10),
-                SelectableText(
-                  result.barcodeValue ?? '',
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                    height: 1.45,
+                      ),
+                    ],
                   ),
                 ),
-              ],
-            ),
+            ],
+          ),
+          AnalysisType.text => SelectableText(
+            result.recognizedText ?? '',
+            style: const TextStyle(fontSize: 17, height: 1.5),
+          ),
+          AnalysisType.barcode => Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Chip(label: Text(result.barcodeFormat ?? '')),
+              const SizedBox(height: 10),
+              SelectableText(
+                result.barcodeValue ?? '',
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                  height: 1.45,
+                ),
+              ),
+            ],
+          ),
         },
       ),
     );

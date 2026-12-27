@@ -81,9 +81,9 @@ class SettingsScreen extends ConsumerWidget {
                       Expanded(
                         child: Slider(
                           value: settings.confidenceThreshold,
-                          min: 0.3,
+                          min: 0.15,
                           max: 0.9,
-                          divisions: 12,
+                          divisions: 15,
                           onChanged: notifier.setConfidenceThreshold,
                         ),
                       ),
@@ -123,8 +123,7 @@ class SettingsScreen extends ConsumerWidget {
                           Expanded(child: Text(s.t('speechRate'))),
                           Text(
                             settings.speechRate.toStringAsFixed(2),
-                            style:
-                                const TextStyle(fontWeight: FontWeight.w800),
+                            style: const TextStyle(fontWeight: FontWeight.w800),
                           ),
                         ],
                       ),
@@ -213,9 +212,9 @@ class SettingsScreen extends ConsumerWidget {
     if (confirmed == true) {
       await ref.read(historyProvider.notifier).clearAll();
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(s.t('historyCleared'))),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(s.t('historyCleared'))));
       }
     }
   }

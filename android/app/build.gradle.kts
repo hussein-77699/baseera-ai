@@ -49,6 +49,13 @@ android {
     buildTypes {
         release {
             signingConfig = signingConfigs.getByName("release")
+            // تعطيل R8 صراحة: قوالب Flutter الحديثة تفعّل التصغير
+            // افتراضيًا، وتشويش/حذف فئات ML Kit وFirebase Components
+            // التي تُكتشف بالانعكاس قد يكسر تهيئة النماذج على الجهاز
+            // (استثناء عند كل تحليل). حجم النماذج المضمّنة يهيمن على
+            // APK أصلًا، فمكسب التصغير هنا لا يستحق المخاطرة.
+            isMinifyEnabled = false
+            isShrinkResources = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",

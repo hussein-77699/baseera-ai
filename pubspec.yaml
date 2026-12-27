@@ -2,7 +2,7 @@ name: baseera_ai
 description: "بصيرة AI | BASEERA AI — مساعد بصري ذكي يعمل على الجهاز دون إنترنت: التعرف على الأشياء، قراءة النصوص، وقراءة الباركود باستخدام ML Kit."
 publish_to: 'none'
 
-version: 1.0.0+1
+version: 1.0.1+2
 
 environment:
   sdk: ^3.12.0
@@ -25,6 +25,9 @@ dependencies:
   flutter_tts: ^4.2.5
   image_picker: ^1.2.4
 
+  # معالجة الصورة قبل ML Kit: تصحيح اتجاه EXIF وتصغير وإعادة ترميز
+  image: ^4.3.0
+
   # إدارة الحالة والتخزين المحلي
   flutter_riverpod: ^3.5.0
   shared_preferences: ^2.5.6
@@ -40,6 +43,10 @@ flutter:
 
   assets:
     - assets/icon/app_icon.png
+    # صور تجريبية جاهزة لإثبات العمل دون إنترنت دون كاميرا
+    - assets/samples/sample_objects.png
+    - assets/samples/sample_text.png
+    - assets/samples/sample_qr.png
 
   fonts:
     - family: Tajawal

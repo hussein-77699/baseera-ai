@@ -9,7 +9,7 @@ class AppSettings {
   const AppSettings({
     this.languageCode = 'ar',
     this.themeMode = ThemeMode.system,
-    this.confidenceThreshold = 0.5,
+    this.confidenceThreshold = 0.3,
     this.autoSpeak = true,
     this.speechRate = 0.5,
   });
@@ -18,7 +18,8 @@ class AppSettings {
   final String languageCode;
   final ThemeMode themeMode;
 
-  /// حد الثقة الأدنى لعرض تصنيفات الأشياء (0.3 - 0.9).
+  /// حد الثقة الأدنى لعرض تصنيفات الأشياء (0.15 - 0.9)، والافتراضي
+  /// 0.3 لأن 0.5 كان يخفي تصنيفات حقيقية كثيرة في الصور العادية.
   final double confidenceThreshold;
 
   /// نطق النتيجة تلقائيًا فور ظهورها.
@@ -65,8 +66,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
         (m) => m.name == prefs.getString('${_prefix}theme'),
         orElse: () => ThemeMode.system,
       ),
-      confidenceThreshold:
-          prefs.getDouble('${_prefix}confidence') ?? 0.5,
+      confidenceThreshold: prefs.getDouble('${_prefix}confidence') ?? 0.3,
       autoSpeak: prefs.getBool('${_prefix}autoSpeak') ?? true,
       speechRate: prefs.getDouble('${_prefix}speechRate') ?? 0.5,
     );
@@ -107,5 +107,6 @@ class SettingsNotifier extends Notifier<AppSettings> {
   }
 }
 
-final settingsProvider =
-    NotifierProvider<SettingsNotifier, AppSettings>(SettingsNotifier.new);
+final settingsProvider = NotifierProvider<SettingsNotifier, AppSettings>(
+  SettingsNotifier.new,
+);

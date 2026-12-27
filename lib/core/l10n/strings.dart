@@ -69,8 +69,8 @@ class AppStrings {
     'tryAnother': ('صورة أخرى', 'Another photo'),
 
     'noLabelsFound': (
-      'لم يتعرف النموذج على شيء بثقة كافية في هذه الصورة. جرّب صورة أوضح أو خفّض حد الثقة من الإعدادات.',
-      'The model found nothing with enough confidence. Try a clearer photo or lower the confidence threshold in Settings.',
+      'لم يتعرف النموذج على شيء في هذه الصورة حتى عند أدنى حد ثقة. جرّب صورة أوضح وأقرب للشيء، أو جرّب الصورة الجاهزة للتأكد أن النموذج يعمل.',
+      'The model recognized nothing in this photo even at the lowest threshold. Try a clearer, closer photo, or the built-in sample to verify the model works.',
     ),
     'noTextFound': (
       'لم يتم العثور على نص لاتيني في الصورة. ملاحظة: قراءة النص العربي غير مدعومة في ML Kit حاليًا.',
@@ -85,8 +85,23 @@ class AppStrings {
       'Could not open camera or gallery. Make sure permission is granted and try again.',
     ),
     'analysisError': (
-      'حدث خطأ أثناء التحليل. حاول مرة أخرى بصورة مختلفة.',
-      'Something went wrong during analysis. Try again with a different photo.',
+      'حدث خطأ أثناء التحليل. انسخ نص الخطأ بالأسفل وأرسله للمسؤول عن التطبيق، أو حاول بصورة مختلفة.',
+      'Something went wrong during analysis. Copy the error text below and send it to the app maintainer, or try a different photo.',
+    ),
+    'errorDetails': ('نص الخطأ الحقيقي:', 'Actual error:'),
+    'saveFailedNote': (
+      'ظهرت النتيجة لكن تعذّر حفظها في السجل.',
+      'The result is shown, but saving it to history failed.',
+    ),
+    'copyError': ('نسخ الخطأ', 'Copy error'),
+    'trySample': ('جرّب صورة جاهزة', 'Try a built-in sample'),
+    'trySampleDesc': (
+      'صورة مدمجة في التطبيق تثبت العمل دون إنترنت ودون كاميرا',
+      'A built-in image that proves offline work without a camera',
+    ),
+    'lowConfidenceNote': (
+      'ملاحظة: لم نجد تصنيفات عند حد الثقة المختار، فعرضنا أفضل ما وجده النموذج بثقة أقل كما هي.',
+      'Note: nothing passed your confidence threshold, so we show the best the model found at lower confidence, as-is.',
     ),
     'ocrArabicNote': (
       'تنبيه صريح: ML Kit لا يدعم قراءة الخط العربي حتى الآن، لذا تقرأ هذه الأداة النصوص الإنجليزية واللاتينية فقط.',
@@ -128,7 +143,10 @@ class AppStrings {
     'themeSystem': ('حسب النظام', 'System'),
     'themeLight': ('فاتح', 'Light'),
     'themeDark': ('داكن', 'Dark'),
-    'confidenceThreshold': ('حد الثقة الأدنى للتصنيفات', 'Minimum label confidence'),
+    'confidenceThreshold': (
+      'حد الثقة الأدنى للتصنيفات',
+      'Minimum label confidence',
+    ),
     'confidenceThresholdDesc': (
       'التصنيفات الأقل من هذا الحد لا تظهر في النتيجة',
       'Labels below this threshold are hidden from results',
